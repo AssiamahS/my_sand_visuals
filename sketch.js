@@ -1,14 +1,13 @@
 let particles = [];
+let mic;
+let started = false;
+let globeRadius;
 let colors = [];
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
   noStroke();
-
-  // Initialize particles
-  for (let i = 0; i < 1500; i++) {
-    particles.push(new Particle(random(width), random(height)));
-  }
+  globeRadius = min(width, height) / 4;
 
   // Gradient colors
   colors = [
@@ -16,41 +15,68 @@ function setup() {
     color(100, 200, 255, 200),
     color(200, 255, 150, 200)
   ];
+
+  // Create globe particles
+  let numParticles = 1000;
+  for (let i = 0; i < numParticles; i++) {
+    let theta = random(TWO_PI);
+    let phi = random(PI);
+    let x = globeRadius * sin(phi) * cos(theta);
+    let y = globeRadius * sin(phi) * sin(theta);
+    let z = globeRadius * cos(phi); // for depth sorting
+    particles.push(new Particle(x, y, z));
+  }
+
+  // Mic button
+  const button = document.getElementById("micButton");
+  button.addEventListener("click", initMic);
+}
+
+function initMic() {
+  if (!started) {
+    userStartAudio().then(() => {
+      mic = new p5.AudioIn();
+      mic.start();
+      started = true;
+      document.getElementById("micButton").style.display = "none";
+      console.log("Mic started!");
+    });
+  }
 }
 
 function draw() {
-  background(0, 25); // fading trail
+  background(0, 25); // trails effect
+  translate(width / 2, height / 2); // center the globe
+
+  let level = mic ? mic.getLevel() : 0;
+  let explodeStrength = map(level, 0, 0.3, 0, globeRadius * 1.5);
 
   for (let p of particles) {
-    p.update();
+    p.update(explodeStrength);
     p.display();
   }
 }
 
 class Particle {
-  constructor(x, y) {
-    this.pos = createVector(x, y);
-    this.vel = p5.Vector.random2D();
-    this.size = random(1, 3);
+  constructor(x, y, z) {
+    this.base = createVector(x, y, z); // position on globe
+    this.pos = this.base.copy();
+    this.vel = createVector(0,0,0);
+    this.size = random(2, 6);
     this.color = random(colors);
   }
 
-  update() {
-    // Organic motion using Perlin noise
-    let n = noise(this.pos.x * 0.002, this.pos.y * 0.002, frameCount * 0.002);
-    let angle = TAU * n;
-    this.vel = p5.Vector.fromAngle(angle).mult(random(0.5, 3));
-    this.pos.add(this.vel);
+  update(explode) {
+    // Move outwards if mic loud
+    let direction = p5.Vector.sub(this.pos, createVector(0,0,0)).normalize();
+    this.pos = p5.Vector.add(this.base, direction.mult(explode));
 
-    // Wrap around edges
-    if (this.pos.x < 0) this.pos.x = width;
-    if (this.pos.x > width) this.pos.x = 0;
-    if (this.pos.y < 0) this.pos.y = height;
-    if (this.pos.y > height) this.pos.y = 0;
+    // Add slight organic motion
+    this.pos.x += random(-1,1);
+    this.pos.y += random(-1,1);
 
-    // Smooth gradient color change
-    this.color = lerpColor(colors[0], colors[1], noise(frameCount * 0.01));
-    this.size = map(noise(this.pos.x, this.pos.y), 0, 1, 1, 6);
+    // Size pulse with mic
+    this.size = map(explode, 0, globeRadius*1.5, 2, 12);
   }
 
   display() {
